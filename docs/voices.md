@@ -1,54 +1,76 @@
-# Preferred Voices
+# Preferred voices
 
 [Documentation home](handbook.md) · [Voice troubleshooting](troubleshooting.md#voices-and-playback)
 
-**Preferred** is the first eligible voice in Bellasprak's current automatic ranking for the requested locale. The Settings list shows that ranking for the preview locale. A platform default is the voice the browser or Android engine picks when Bellasprak sends a locale without an explicit voice. The Settings list can change as voices become available. A natural-sounding exemplar and a predictable accent matter when the learner is using audio to learn a word. Labels and engine metadata are proxies for quality. The app has no pronunciation evaluator or bundled voice recordings.
+Open **Settings**, choose a language and select **Listen** to hear a short example at your current speech rate. **Preferred** marks the first compatible voice for that selection. Available voices vary by browser, Android engine, installed language data and connection. A name or quality rating cannot verify pronunciation.
+
+## Languages and labels
+
+The [language registry](../assets/js/config.js) supplies the selectors, preview phrases, inline SVG flags and preferred voice names. The 17 languages cover these 20 field locales.
+
+| Language | Field locales |
+| --- | --- |
+| English | en-US, en-GB |
+| Spanish | es-MX, es-ES |
+| Portuguese | pt-BR, pt-PT |
+| Norwegian Bokmål | nb-NO |
+| Swedish | sv-SE |
+| Danish | da-DK |
+| Finnish | fi-FI |
+| Icelandic | is-IS |
+| Polish | pl-PL |
+| Arabic | ar-SA |
+| German | de-DE |
+| French | fr-FR |
+| Italian | it-IT |
+| Russian | ru-RU |
+| Mandarin Chinese | zh-CN |
+| Japanese | ja-JP |
+| Korean | ko-KR |
+
+Tagged content uses the language in each field. For instance, `is-IS•Takk!` and `nb-NO•Takk!` both supply **Takk!** to the speech engine, each with its own language. The flag represents the field's locale even if a different regional voice reads the text. Case and underscores are normalized for matching. Bare tags such as `en` and `es` use the default field locale for the language. The aliases `nb`, `no` and `no-NO` select Bokmål, `pl` selects Polish and `ar` selects Arabic. Nynorsk stays separate.
 
 ## Discovery and selection
 
-1. **Browser** reads `speechSynthesis.getVoices()` at initialization, on voice changes where supported, when showing Settings, and before playback. **Android** uses `TextToSpeech` from the device's active engine. `AndroidSpeech.voices()` publishes name (also used as voice ID), locale, quality, network requirement and installation status. The app requests discovery on initialization, receives updates when TTS initializes and when the activity resumes, and reads the latest published inventory. `waitForVoices(960)` checks every 120 ms if the entire inventory is initially empty. An inventory that contains only unrelated languages skips this wait. [Discovery wiring](../assets/js/app.js#L1451) · [Android adapter](../assets/js/android.js) · [Native inventory](../android/src/org/bellasprak/app/AndroidSpeech.java) · [Native publishing and resume](../android/src/org/bellasprak/app/MainActivity.java)
-2. **Filter and match.** Exclude `installed === false`. On local retry also exclude `localService === false` and the failed name. Normalize locale case and replace underscores with hyphens. The language family is the first subtag, with `no` folded into `nb`. Full exact locale always sorts ahead of any same-family variant, including a more highly scored regional variant. Among eligible candidates of equal exactness, higher score wins, then ascending `name.localeCompare()`. Engine-supplied names and locale collation can affect ties. [Selection implementation](../assets/js/speech.js) · [Browser and Android ranking unit tests](../tests/modules.test.cjs)
-3. **Browser scoring.** Match substrings in the lowercased name plus voice URI. Add 180 once for natural/neural, 165 once for premium/enhanced, 150 for online, 120 for `localService === false`, 80 for Microsoft, 55 for Google and 5 for `voice.default`. Add `70 - 8 × index` for the first configured name substring matched in the exact requested locale's ordered list. These weights stack across categories. A Natural label by itself can lose to enough other signals. [Ranking implementation](../assets/js/speech.js) · [Configured voice names](../assets/js/config.js) · [Natural-voice browser regression](../tests/browser.test.cjs#L1244)
-4. **Android scoring.** Match natural, neural, premium or enhanced in name plus URI and add 2000 once. Add reported numeric quality (0 if missing/falsy) and 1000 for `localService === false`. Android's branch has no configured name bonus or default bonus. Its engine reports whether data is uninstalled. The quality number and network flag do not independently describe how the voice sounds. [Ranking implementation](../assets/js/speech.js) · [Android ranking unit test](../tests/modules.test.cjs)
-5. **No eligible voice.** The browser receives an utterance with `lang` and no `voice`. Android receives the target tag and an empty name and calls `setLanguage(Locale.forLanguageTag(tag))`. Android also does this when the previously chosen name has vanished from a fresh native inventory. A failed `setVoice` request or a negative `setLanguage` result reports synthesis failure. The platform decides the default voice, whether the requested locale is supported, and how the text sounds. [Shared playback](../assets/js/speech.js) · [Native speak](../android/src/org/bellasprak/app/AndroidSpeech.java) · [Missing-voice browser test](../tests/browser.test.cjs#L1587)
+The [speech controller](../assets/js/speech.js) reads the current inventory at startup, when voices change and before playback. It waits up to about a second for a suitable first voice. Settings uses the same ranking as a manually chosen field language.
+
+1. **Language and availability.** Match the language first. Other accents of that language can be used, even if the region is absent from the list of field locales. Exclude voices marked unavailable, uninstalled or paid-only. Offline, consider only confirmed local voices.
+2. **Quality.** Prefer Natural and Neural voices and engines reporting very high quality (Android 500). Enhanced, Premium or high-quality voices (Android 400) come next, followed by standard voices. An online label alone gives no quality advantage.
+3. **Accent within a quality tier.** A manual selection prefers the exact locale. Automatic English prefers US, then UK, then other English accents. Automatic Spanish prefers Mexico, then other Latin American voices including `es-419`, then Spain, then other Spanish accents. Other languages prefer the requested locale, followed by other accents in that language.
+4. **Ties.** Prefer local availability, then the configured names for the voice's locale, then the order the engine returned. For example, a Norwegian voice called Finn cannot speak a Finnish field.
 
 ## Decision table
 
-Assume voices are available, installed and local unless specified. For case-sensitive stored column settings, the supported app language codes are exactly those in [config](../assets/js/config.js). Normalization of engine locale tags happens later in the selector.
-
-| Scenario and saved settings | Inventory | Expected outcome and evidence |
+| Request | Available voices | Expected choice |
 | --- | --- | --- |
-| Browser, saved column `de-DE`, rate 0.75 | German local `de-DE`, Microsoft Katja Online Natural `de-DE` (network), Swiss Natural `de-CH` | Katja. Both German voices are exact, and Katja's browser signals give a higher score. The utterance uses 0.75 and `de-DE`. [Controller](../assets/js/speech.js) · [Browser test](../tests/browser.test.cjs#L1244) |
-| Browser, saved `de-DE` | German local `de-DE`, Swiss Natural `de-CH` | German local. An exact locale beats a same-family variant even with the Natural label. [Controller](../assets/js/speech.js) · [Ranking unit tests](../tests/modules.test.cjs) |
-| Browser, saved `nb-NO` or `de-DE`, no exact | Norwegian local `no-NO` or Swiss Natural `de-CH`, respectively | Matching family wins. `no` folds into `nb`. In either case the utterance still carries the requested locale. [Controller](../assets/js/speech.js) · [Ranking unit tests](../tests/modules.test.cjs) |
-| Browser, saved `en-US` | `plain Natural` score 180, `Microsoft Online` network score 350 | Microsoft Online with these inputs. Signals are additive within the exact locale. [Scoring code](../assets/js/speech.js) · [Browser ranking test](../tests/modules.test.cjs) |
-| Android, saved `en-US` | Exact local quality 400, exact network quality 400, exact `en-us-natural` local quality 400, exact `en-us-enhanced` quality 500 with `installed:false`, `en-GB` neural | `en-us-natural` at 2400. The installed exact network voice scores 1400 and becomes the winner if the natural voice disappears. The uninstalled voice is excluded and the other region follows exact matches. [Controller](../assets/js/speech.js) · [Android ranking test](../tests/modules.test.cjs) |
-| Missing preferred voice or old backup with an extra or bogus voice ID | Only German local remains for saved `de-DE` | German local. The app has no saved voice-ID preference. Any extra voice-ID value is ignored by validation. A missing or unsupported stored column language itself is sanitized to `en-US`. [Validator](../assets/js/library.js) · [Backup and voice unit tests](../tests/modules.test.cjs) |
-| Either edition, `ja-JP`, German and English inventory only | No compatible voice | Selector returns null. Browser uses the locale without an explicit voice. Android asks the engine for the locale and can fail if the language is unsupported. [Controller](../assets/js/speech.js) · [Native speak](../android/src/org/bellasprak/app/AndroidSpeech.java) · [Unit tests](../tests/modules.test.cjs) |
-| Browser or Android, selected network German voice reports a synthesis error | German local remains | Reissue the current item with the eligible local German choice after 80 ms and keep local-only selection for remaining rows of this playback. If the local subset is empty, the platform still receives the requested language without a named voice. The next playback ranks the full list again. [Controller](../assets/js/speech.js) · [Column fallback regression](../tests/browser.test.cjs#L1576) |
+| Automatic English | Standard US, Neural UK | Neural UK |
+| Automatic English | Neural US, Neural UK | Neural US |
+| Manual UK English | Neural US, Neural UK | Neural UK |
+| Automatic Spanish | Natural Colombia, Natural Spain | Natural Colombia |
+| German for Germany | Standard Germany, Natural Switzerland | Natural Switzerland |
+| Polish | Uninstalled Polish, installed Russian | Skip this item with a notice |
+| Arabic | No voices listed after discovery | Ask for the platform's default Arabic voice |
 
-## Persistence
-
-The Source language change stores the allowed code in `deckSettings[deck].fields[index].language` on save. With Source language retention on, the right-aligned `preferences.retainedLanguages` may override a deck's saved assignments on retrieval. Settings saves the global `preferences.rate` as 0.5, 0.75, 0.9, 1, 1.1, 1.25 or 1.5. Validation defaults invalid speed to 1. The controller reads a live preferences getter for every utterance, including after replacing the library via restore. IndexedDB and backup JSON store these settings. The preview select starts at `en-US` after reload and its changes apply to the current view only. Preferred names are bundled browser ranking hints. Voice identifiers, inventory, fallback decisions and preview locale are recomputed or temporary. A voice list change can change the next selection without modifying saved settings. The app does not deliberately rebind a running utterance. [Settings and Source handlers](../assets/js/app.js) · [Validation](../assets/js/library.js) · [Older/restored backup test](../tests/browser.test.cjs#L1736)
+When the entire inventory stays empty, the platform determines whether the requested language is installed and what actually plays.
 
 ## Playback lifecycle
 
-| Stage | Owner and behavior |
-| --- | --- |
-| Request | `app.js` delegates row/column clicks, keyboard replay and the preview button. `speech.js` reads the active review slice via `getCurrentChunk`, strips markup and collapses whitespace, uses the Source column locale, and skips empty cells in column playback. Preview uses a fixed sentence per preview language. The column reads the current displayed review order even if its references are hidden. [UI controller](../assets/js/app.js) · [Speech controller](../assets/js/speech.js) · [Column sequence test](../tests/browser.test.cjs#L1511) |
-| Start | `playSpeech` cancels existing playback, sets busy/pressed UI, waits for discovery if needed and chooses a voice. It creates the utterance with text, locale, current rate, pitch and volume of 1. The browser uses `SpeechSynthesisUtterance`. Android's adapter sends utterance ID, text, locale, voice URI and rate through the bridge. The Java layer checks initialization and maximum text length, chooses `setVoice` or `setLanguage`, calls `setSpeechRate` and speaks using `QUEUE_FLUSH`. Pitch and volume are left to native defaults on Android. [JS playback](../assets/js/speech.js) · [Android adapter](../assets/js/android.js) · [Native speak](../android/src/org/bellasprak/app/AndroidSpeech.java) |
-| Progress and completion | `onstart` clears busy, marks speaking and may toast the selected name. `onend` advances one item or resets the UI. Android progress listener maps start, done, error or stop back to the adapter's live ID. The shared controller controls the sequence. [Controller](../assets/js/speech.js) · [Android progress callbacks](../android/src/org/bellasprak/app/AndroidSpeech.java) · [Sequential playback test](../tests/browser.test.cjs#L1511) |
-| Failure and cancellation | A non-cancellation error on a selected remote voice gets the one local retry described above. Other errors clear the active control and show a toast. Tapping the active control again, requesting another utterance, navigation that changes the group or view, changing reference visibility, opening or closing Settings, hiding the page and Android pause can stop playback. Answer collapse and Focus mode preserve it. `cancelSpeech` increments a token, resets UI and stops the backend. Callbacks check the token and utterance identity, and Android discards events for stale IDs. [Shared callback guards](../assets/js/speech.js) · [Native activity lifecycle](../android/src/org/bellasprak/app/MainActivity.java) · [Cancellation test](../tests/browser.test.cjs#L1530) |
+- **Browser.** Web Speech receives the cleaned text, selected locale, available voice and speech rate. Online voices may need internet access.
+- **Android app.** The [adapter](../assets/js/android.js) forwards the text, selected locale, voice ID and rate to the [native Android engine](../android/src/org/bellasprak/app/AndroidSpeech.java). The device can refresh its voices when the app resumes. If the chosen voice is missing, Android checks whether it can set the requested language.
+- **Practice.** A row button plays that cell. A column button reads the current group in order and skips empty or silent cells. The queue keeps each item's language, so one column can contain several languages.
+- **Retry.** A failed network voice gets one local retry where available. The rest of that play sequence uses local voices for the affected language. Other languages in the queue still receive their normal ranking. A new play action checks the full inventory again.
+- **Stop.** Tap the active button again, start another item or leave the current practice group to stop. The controller ignores callbacks from cancelled requests. The [Android adapter](../assets/js/android.js) also checks the current utterance ID.
+
+## Persistence
+
+The [library](../assets/js/library.js) stores language choices and global speech rate in IndexedDB and JSON backups. Importing a backup recalculates voice selection on the current device. The engine's voice IDs and inventory stay out of the backup.
 
 ## Verification
 
-The [1.0.0 release record](../README.md#install-on-android) documents features and links the artifacts. Its public notes do not include the test matrix. The historical 1.0.0 delivery report is the provenance for the simulated Android bridge run and the Android 15 WebView launch blocker summarized here. No reusable original Android bridge harness was found in the tagged files. Current checks in the [verification log](verification.md) provide independently repeatable repository evidence.
+To verify a new setup, listen to the preview and a real cell in every language you use. Check a mixed column, stop it partway through and repeat while offline. If a language is missing, install speech data in the device's text-to-speech settings and reopen the app. [Verification notes](verification.md) distinguish automated checks from listening checks.
 
-| Edition and environment | Engine or mock | Confirmed result | Audible playback |
-| --- | --- | --- | --- |
-| Browser, headless Chromium on Linux | Playwright mock Web Speech | Discovery inputs, ranking, locale and text handoff, speed, sequential queue, errors, local retry and cancellation in repository tests | No listening check |
-| Browser, headless Chromium on Linux, handbook smoke | Real browser API queried without a mock | The API returned an empty inventory in this host. The run did not reach real speech playback. | No listening check |
-| Shared Android ranking, Node.js | Mock Android inventory | Exactness, unavailable filtering, natural metadata priority, local selection and no-match behavior in the checked-in ranking test | No listening check |
-| Android adapter in desktop Chromium, 1.0.0 delivery | Simulated native bridge | Reported discovery, natural-first, text/locale, speed, sequencing and cancellation. See the scoped handoff evidence. | No listening check |
-| Android 15 software emulator, 1.0.0 delivery, Galaxy A26-sized display | Android System WebView launch prevented TTS exercise | Signed APK installed. Repeated WebView sandboxed renderer crashes interrupted launch. Android file picker and real engine behavior remain open. | No listening check |
-| Physical Galaxy A26, and real study browser/engine combinations | Device/provider dependent | No current real-engine acceptance record for this baseline. Follow the [device and listening checks](troubleshooting.md#resume-android-verification). | Pending |
+| Historical baseline | What was checked | Listening result |
+| --- | --- | --- |
+| Chromium on Linux | [Mock Web Speech](../tests/browser.test.cjs) checked text, language, voice, speed, queue order and cancellation. The real browser probe exposed an empty inventory. | No listening check |
+| Shared Android ranking | [Mock engine metadata](../tests/modules.test.cjs) exercised installation status, quality and local availability. | No listening check |
+| Android 1.0.0 | The historical delivery reported a simulated bridge test. The signed APK installed on an Android 15 emulator sized for Galaxy A26. WebView renderer crashes blocked runtime checks. | Pending a [device check](troubleshooting.md#resume-android-verification) |

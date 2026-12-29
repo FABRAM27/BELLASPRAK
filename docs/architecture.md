@@ -4,10 +4,9 @@
 
 ## Goals and deliberate constraints
 
-Bellasprak remains a static HTML/CSS/JavaScript application. It familiarizes
-learners with ordered groups of vocabulary before Anki; it is not a scheduler,
-randomized test system, cloud library, or paid service. This reorganization changes
-code ownership and loading, not the visual design or learning workflow.
+Bellasprak is a static HTML, CSS and JavaScript application. It prepares
+learners for Anki with ordered or shuffled practice, optional answer checks
+and speech. The Android app and browser share the same study interface.
 
 The browser edition runs directly from the source files. Open `lingodeck.html` with `assets/`
 beside it, or serve the repository with `python -m http.server 8765` and visit
@@ -19,9 +18,9 @@ a stable HTTP origin is more predictable. Copy the whole folder, not just HTML.
 | File | Responsibility | Dependencies |
 | --- | --- | --- |
 | `lingodeck.html` | Static, accessible page and dialog markup | Relative stylesheet, icon, ordered scripts |
-| `assets/css/app.css` | Existing layout, semantic tokens, component states, responsive and reduced-motion rules | No external styles or fonts |
-| `assets/js/config.js` | Languages, ten theme definitions, Useful Keys, SVG controls, built-in sample | None |
-| `assets/js/content.js` | Native import parsing, text normalization, safe HTML rendering, answer matching normalization | DOM only for HTML utilities |
+| `assets/css/app.css` | Layout, theme tokens, controls, responsive and reduced-motion rules | Local Google Sans files in `assets/fonts/` |
+| `assets/js/config.js` | Language profiles, flags, voice hints, ten themes, Useful Keys, icons and sample | None |
+| `assets/js/content.js` | Anki, CSV and original Bellasprak parsing, text normalization, HTML sanitization and answer comparison | DOM only for HTML utilities |
 | `assets/js/library.js` | Default library, version-1 validation, IndexedDB connection, save queue, revision/conflict protection | Configuration, browser IndexedDB; warning callback |
 | `assets/js/android.js` | Native Android voice and backup adapter | Android WebView bridge, when present |
 | `assets/js/speech.js` | Voice inventory and ranking, previews, ordered playback, stop/cancel, remote-to-local retry | Configuration, content utilities; injected UI/state and preference getter |
@@ -56,13 +55,13 @@ The native entry is `MainActivity.onCreate`. Its request interceptor serves an a
 
 | User action | Code and resulting state | First regression to inspect |
 | --- | --- | --- |
-| Parse pasted text or Add file then Parse | [`app.js`](../assets/js/app.js) `fileInput.change` uses `FileReader` and [`content.js`](../assets/js/content.js) `normalizeUploadedText`. `handleParse` runs `parseData`, waits for `confirmImport` if needed, replaces exact incoming deck paths, then calls `syncLibraryUI` and `persistLibrary`. | [Native import confirmation and ordering](../tests/browser.test.cjs#L728), [file import](../tests/browser.test.cjs#L1288), [format cases](../tests/modules.test.cjs) |
+| Try the sample or parse an import | In [`app.js`](../assets/js/app.js), `setImportSource` updates the action and filename. `handleParse` uses the sample for an empty input. [`content.js`](../assets/js/content.js) decodes headers and quoted records in `parseData`. After any `confirmImport` prompt, the app replaces exact incoming deck paths and saves the library. | [Browser import flow](../tests/browser.test.cjs), [format cases](../tests/modules.test.cjs) |
 | Select/retrieve a deck, enter Practice, change range or shuffle | [`app.js`](../assets/js/app.js) `makeDeckTree`, `isDeckMatch`, `retrieveData` and `switchView` build `activeRows` and `reviewRows`. `getCurrentChunk` slices the review array; `changeChunk`, `startShuffledRound` and `nextGroup` maintain display order and ordered checkpoint. `renderPractice`, `checkAnswer` and `getRowPractice` own the UI and temporary attempts. | [Review sequencing](../tests/browser.test.cjs#L157), [group resize](../tests/browser.test.cjs#L590), [typing/navigation](../tests/browser.test.cjs#L871) |
 | Edit a column, group size, appearance or other preference | [`app.js`](../assets/js/app.js) handlers modify `state.fields` or `library.preferences`. `applyPracticeGroupSize`, `chooseTheme` and `applyDisplayScale` apply visible changes. `saveCurrentDeck` and `persistLibrary` snapshot per-deck/session state. [`library.js`](../assets/js/library.js) `createStore.save` queues transactions and rejects a stale revision. `initializeLibrary` calls `open`, `validateLibrary` and `restoreLibraryUI`. | [Legacy IndexedDB](../tests/browser.test.cjs#L779), [stale tab](../tests/browser.test.cjs#L1327), [appearance round trip](../tests/browser.test.cjs#L1736) |
 | Save a JSON backup or import a backup | [`app.js`](../assets/js/app.js) `exportLibrary` builds the version-1 snapshot and branches between browser Blob download and [Android `saveBackup`](../android/src/org/bellasprak/app/MainActivity.java). `backupInput.change` reads `File.text()`, parses and validates replacement with [`validateLibrary`](../assets/js/library.js), requests confirmation when needed, calls `restoreLibraryUI` and persists. | [Backup and deletion](../tests/browser.test.cjs#L1263), [invalid backup](../tests/browser.test.cjs#L1317), [old backup](../tests/browser.test.cjs#L1736) |
 | Play a row, column, or preview | [`speech.js`](../assets/js/speech.js) `speakField`, `speakColumn` and `playSpeech` own the chosen locale, loading state, queue, active utterance and cancellation token. The destination is Web Speech or [`android.js`](../assets/js/android.js) and [`AndroidSpeech.speak`](../android/src/org/bellasprak/app/AndroidSpeech.java). | [Ranking](../tests/modules.test.cjs), [queue](../tests/browser.test.cjs#L1511), [cancel](../tests/browser.test.cjs#L1530), [fallback](../tests/browser.test.cjs#L1576) |
 
-`registerAgentTools` in [`app.js`](../assets/js/app.js#L1477) conditionally exposes `parse_anki_data`, `retrieve_deck` and `open_practice_range` when `document.modelContext.registerTool` is available. They reuse shared workflows, including import confirmation. These are optional browser integration entry points. [Agent callback test](../tests/browser.test.cjs#L1366)
+`registerAgentTools` in [`app.js`](../assets/js/app.js#L1600) conditionally exposes `parse_anki_data`, `retrieve_deck` and `open_practice_range` when `document.modelContext.registerTool` is available. They reuse shared workflows, including import confirmation. These are optional browser integration entry points. [Agent callback test](../tests/browser.test.cjs#L1366)
 
 ## Compatibility contracts
 
@@ -78,10 +77,14 @@ The native entry is `MainActivity.onCreate`. Its request interceptor serves an a
 - Saves are serialized and check the existing revision inside a read/write
   transaction. A stale tab must not overwrite another tab's newer library.
   Storage failures must remain visible, with backup available.
-- Preserve the native `|` metadata, `↑` field, `↓` record, and `::` hierarchy
-  delimiters, metadata headers, multiline-file normalization, field padding,
-  record order, and HTML sanitization. Do not replace this with an incompatible
-  Anki/export format during cleanup.
+- Preserve the original `|`, `↑`, `↓` and `::` conventions alongside Anki's
+  numbered columns and quoted multiline fields. Preserve record order and pad
+  short rows. Keep `sourceId`, `fieldNames` and `html` as optional metadata.
+- In `app.js`, `readField` keeps the stored value intact and derives the locale,
+  display markup and plain text for answer checks and speech. A recognized
+  field prefix takes priority over a language pair encoded in `sourceId`.
+  `inferColumn` collects language tags and imported titles. `getFieldSpeech`
+  resolves the locale for each row in the current playback order.
 - **Fields** inclusion and column visibility are separate. Row and global reveal
   overrides keep their current behavior. Answer-column collapse is visual only;
   revealing a row retains the existing answer-clearing/disabling behavior.
@@ -89,16 +92,16 @@ The native entry is `MainActivity.onCreate`. Its request interceptor serves an a
   from the DOM; it does not erase per-deck `answerCollapsed`, validation settings,
   or record-keyed attempts. Enabling restores the existing collapse control.
   Useful Keys and answer-field focus are gated by both enablement and visibility.
-- Source's independent `retainHeaders` and `retainLanguages` preferences default
-  off. With retention enabled, `retainedHeaders`/`retainedLanguages` store exactly
-  the current column list, not older discarded columns. On every deck retrieval,
-  align metadata with `sourceIndex = targetIndex + sourceWidth - targetWidth`,
-  overriding the selected metadata even for configured decks. Extra left columns
-  use sequential generic headers and English. Fields inclusion/visibility and
-  record contents/order stay unchanged. Without retention, normal per-deck
-  settings and defaults continue to apply. These are version-1 backup additions,
-  not a database migration.
-- Keep exact-locale/family matching, natural/enhanced voice ranking, asynchronous
+- **Keep titles** and **Keep languages** use the existing `retainHeaders` and
+  `retainLanguages` preferences. Both default off. On retrieval, align retained
+  values from the right with `sourceIndex = targetIndex + sourceWidth - targetWidth`.
+  A mixed column contributes no fixed language to the retained values.
+  Record order, field inclusion and visibility are independent of these choices.
+- `manualName` and `manualLanguage` distinguish saved overrides from automatic
+  suggestions. The version-1 validator preserves older saved edits by treating
+  missing flags as manual. Clearing a title or selecting **Auto** restores the
+  corresponding suggestion.
+- Keep language-family matching, quality before regional preference, asynchronous
   voice discovery, current speed, and local retry. Available voices depend on
   the speech engine, installed language data, and network access.
 - Groups remain user-controlled and ordered by default. Typed attempts are temporary;

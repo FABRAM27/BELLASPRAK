@@ -18,13 +18,21 @@
     var clean = { version: 1, records: [], deckSettings: Object.create(null), completed: Object.create(null), preferences: {}, session: {} };
     clean.records = value.records.map(function (record, index) {
       if (!record || typeof record.deck !== 'string' || !record.deck.trim() || !Array.isArray(record.fields) || !record.fields.length || record.fields.some(function (field) { return typeof field !== 'string'; })) throw new Error('The library contains an invalid record.');
-      return { id: 'saved-' + index, noteType: typeof record.noteType === 'string' ? record.noteType : 'Basic', deck: record.deck, fields: record.fields.slice() };
+      var row = { id: 'saved-' + index, noteType: typeof record.noteType === 'string' ? record.noteType : 'Basic', deck: record.deck, fields: record.fields.slice() };
+      if (typeof record.sourceId === 'string') row.sourceId = record.sourceId;
+      if (typeof record.html === 'boolean') row.html = record.html;
+      if (Array.isArray(record.fieldNames)) {
+        row.fieldNames = record.fieldNames.slice(0, row.fields.length).map(function (name) { return typeof name === 'string' ? name : ''; });
+      }
+      return row;
     });
     Object.keys(value.deckSettings || {}).forEach(function (deck) {
       var item = value.deckSettings[deck];
       if (!item || !Array.isArray(item.fields)) return;
       clean.deckSettings[deck] = { fields: item.fields.map(function (field, index) {
-        return { name: typeof field.name === 'string' ? field.name : 'Field ' + (index + 1), language: languages.some(function (language) { return language.code === field.language; }) ? field.language : 'en-US', enabled: field.enabled !== false, visible: field.visible === true };
+        // Original version-1 backups only stored explicit column settings.
+        return { manualName: field.manualName !== false, manualLanguage: field.manualLanguage !== false,
+          name: typeof field.name === 'string' ? field.name : 'Field ' + (index + 1), language: languages.some(function (language) { return language.code === field.language; }) ? field.language : 'en-US', enabled: field.enabled !== false, visible: field.visible === true };
       }), answerField: Number.isInteger(item.answerField) ? item.answerField : -1, answerCollapsed: item.answerCollapsed === true, chunk: Number.isInteger(item.chunk) && item.chunk >= 0 ? item.chunk : 0 };
     });
     Object.keys(value.completed || {}).forEach(function (deck) {

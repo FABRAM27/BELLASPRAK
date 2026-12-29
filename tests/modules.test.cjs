@@ -132,7 +132,7 @@ test('practice group size defaults to five and accepts only positive safe whole 
   }
 });
 
-test('voice selection still prefers natural voices within the exact locale and keeps the local fallback', () => {
+test('voice selection prefers natural voices across compatible accents and keeps the local fallback', () => {
   const voices = [
     { name: 'German local', lang: 'de-DE', localService: true },
     { name: 'Microsoft Katja Online Natural', lang: 'de-DE', localService: false },
@@ -144,13 +144,13 @@ test('voice selection still prefers natural voices within the exact locale and k
   speech.refreshVoices();
   assert.equal(speech.selectBestVoice('de-DE'), voices[1]);
   assert.equal(speech.selectBestVoice('de-DE', { localOnly: true }), voices[0]);
-  assert.equal(speech.selectBestVoice('de-DE', { excludeName: voices[1].name }), voices[0]);
+  assert.equal(speech.selectBestVoice('de-DE', { excludeName: voices[1].name }), voices[2]);
   assert.equal(speech.selectBestVoice('de-CH'), voices[2]);
   assert.equal(speech.selectBestVoice('nb-NO'), voices[3]);
   assert.equal(speech.selectBestVoice('ja-JP'), null);
 });
 
-test('Android prioritizes exact locale and available natural voices with an offline fallback', () => {
+test('Android prioritizes quality before accent with an offline fallback', () => {
   const local = { name: 'en-us-local', lang: 'en-US', localService: true, quality: 400 };
   const network = { name: 'en-us-network', lang: 'en-US', localService: false, quality: 400 };
   const natural = { name: 'en-us-natural', lang: 'en-US', localService: true, quality: 400 };
@@ -161,8 +161,8 @@ test('Android prioritizes exact locale and available natural voices with an offl
   const speech = modules.speech.create({ state: {}, els: {} });
   speech.refreshVoices();
   assert.equal(speech.selectBestVoice('en-US'), natural);
-  assert.equal(speech.selectBestVoice('en-US', { excludeName: natural.name }), network);
-  assert.equal(speech.selectBestVoice('en-US', { localOnly: true, excludeName: natural.name }), local);
+  assert.equal(speech.selectBestVoice('en-US', { excludeName: natural.name }), otherRegion);
+  assert.equal(speech.selectBestVoice('en-US', { localOnly: true, excludeName: natural.name }), otherRegion);
   assert.equal(speech.selectBestVoice('en-GB'), otherRegion);
   assert.equal(speech.selectBestVoice('de-DE'), null);
 });

@@ -5,12 +5,12 @@
 ## From a clean checkout
 
 ```sh
-git clone https://github.com/FABRAM27/LINGODECKSAP.git
-cd LINGODECKSAP
+git clone https://github.com/FABRAM27/BELLASPRAK.git
+cd BELLASPRAK
 git rev-parse HEAD
 ```
 
-For the source and tests inspected for this handbook, use `git switch --detach fb394e2fcc94327609124a6840d3c01e2b86659c`. For the released application and artifacts, use `git fetch --tags` and inspect `v1.0.0-android`. The [verification log](verification.md) records the actual checkout and toolchain.
+To reproduce the historical 1.0.0 verification, use `git switch --detach fb394e2fcc94327609124a6840d3c01e2b86659c`. For the released application and artifacts, use `git fetch --tags` and inspect `v1.0.0-android`. The [verification log](verification.md) records the actual checkout and toolchain.
 
 ### Browser edition
 
@@ -20,7 +20,7 @@ The browser build is the existing `lingodeck.html` and `assets/` tree. Python 3 
 python -m http.server 8765 --bind 127.0.0.1
 ```
 
-Open [http://127.0.0.1:8765/lingodeck.html](http://127.0.0.1:8765/lingodeck.html). Keep using that exact address and browser profile for the same library. `localhost` and `127.0.0.1` use separate origins. The browser ZIP contains the same entry and assets. Extract both and serve them using the command above, or open the HTML directly in a browser that allows local files. Successful startup shows Source with prefilled sample text and an enabled **Parse data** button once IndexedDB initialization completes. [Sample exercise](usage.md#sample-session)
+Open [http://127.0.0.1:8765/lingodeck.html](http://127.0.0.1:8765/lingodeck.html). Keep using that exact address and browser profile for the same library. `localhost` and `127.0.0.1` use separate origins. The browser ZIP contains the same entry and assets. Extract both and serve them using the command above, or open the HTML directly in a browser that allows local files. On a fresh 1.1.0 install, Source opens with a blank **Anki data** box. Once storage initializes, **Try sample** imports the built-in example. Paste text or choose **Add file** to switch to **Parse data**. [Sample exercise](usage.md#sample-session)
 
 To create the browser distribution ZIP from the checkout root:
 
@@ -75,7 +75,7 @@ android/build.sh
 "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging android/build/Bellasprak.apk
 ```
 
-The script copies the browser files into APK assets, compiles resources with AAPT2, compiles Java with `--release 8`, converts it with D8, adds `classes.dex`, zipaligns, signs and verifies. The default output is `android/build/Bellasprak.apk`; an optional path argument chooses another location. Expect package `org.bellasprak.app`, API minimum 26 and target 35, versionCode 1 and versionName 1.0.0 at this baseline. The build has no Gradle or application runtime npm step.
+The script copies the browser files into APK assets, compiles resources with AAPT2, compiles Java with `--release 8`, converts it with D8, adds `classes.dex`, zipaligns, signs and verifies. The default output is `android/build/Bellasprak.apk`. An optional path argument chooses another location. The 1.1.0 manifest specifies package `org.bellasprak.app`, API minimum 26, target 35, `versionCode` 2 and `versionName` 1.1.0. The historical 1.0.0 build used `versionCode` 1. The build has no Gradle or application runtime npm step.
 
 Open the published APK on an Android device and authorize installs from the opening app if prompted. For a test device with USB debugging enabled, authorize the workstation and run:
 
@@ -113,8 +113,8 @@ The existing public release uses `v1.0.0-android` and stores `distribution/Bella
    git push origin "refs/tags/$release_tag"
    ```
 
-3. Prepare release notes with version, source commit, two versioned links of the form `https://github.com/FABRAM27/LINGODECKSAP/raw/refs/tags/<tag>/distribution/<filename>`, and actual verification outcomes. With GitHub release permission, create the entry using `gh release create "$release_tag" --verify-tag --title "Bellasprak $release_tag" --notes-file /path/to/release-notes.md`. Update the root README's download links and retain the browser edition. If deleting or changing old artifacts is proposed, resolve that separately with the maintainer.
-4. Re-download the public APK and ZIP with `curl -fL`, compare hashes against the staged artifacts, verify the APK signature and inspect the ZIP. Open the public release and branch README links. The URLs resolve through the published version tag. Preserve that tag to keep the downloads stable. [Current release](https://github.com/FABRAM27/LINGODECKSAP/releases/tag/v1.0.0-android)
+3. Prepare release notes with version, source commit, two versioned links of the form `https://github.com/FABRAM27/BELLASPRAK/raw/refs/tags/<tag>/distribution/<filename>`, and actual verification outcomes. With GitHub release permission, create the entry using `gh release create "$release_tag" --verify-tag --title "Bellasprak $release_tag" --notes-file /path/to/release-notes.md`. Update the root README's download links and retain the browser edition. If deleting or changing old artifacts is proposed, resolve that separately with the maintainer.
+4. Re-download the public APK and ZIP with `curl -fL`, compare hashes against the staged artifacts, verify the APK signature and inspect the ZIP. Open the public release and branch README links. The URLs resolve through the published version tag. Preserve that tag to keep the downloads stable. [Current release](https://github.com/FABRAM27/BELLASPRAK/releases/tag/v1.0.0-android)
 
 ## 1.0.0 artifact reference
 

@@ -54,15 +54,17 @@ public final class MainActivity extends Activity {
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 String path = uri.getEncodedPath();
+                boolean font = "/assets/fonts/GoogleSans.woff2".equals(path) ||
+                    "/assets/fonts/GoogleSansItalic.woff2".equals(path);
                 if (!"GET".equals(request.getMethod()) || !ORIGIN.equals(uri.getScheme() + "://" + uri.getEncodedAuthority()) ||
-                    path == null || !path.matches("/(?:lingodeck\\.html|assets/(?:css|icons|js)/[a-zA-Z0-9.-]+)")) {
+                    path == null || (!font && !path.matches("/(?:lingodeck\\.html|assets/(?:css|icons|js)/[a-zA-Z0-9.-]+)"))) {
                     return missingResource();
                 }
-                String mime = path.endsWith(".js") ? "text/javascript" : path.endsWith(".css") ? "text/css"
+                String mime = font ? "font/woff2" : path.endsWith(".js") ? "text/javascript" : path.endsWith(".css") ? "text/css"
                     : path.endsWith(".svg") ? "image/svg+xml" : "text/html";
                 try {
-                    return new WebResourceResponse(mime, "UTF-8", 200, "OK",
-                        java.util.Collections.singletonMap("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"),
+                    return new WebResourceResponse(mime, font ? null : "UTF-8", 200, "OK",
+                        java.util.Collections.singletonMap("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"),
                         getAssets().open(path.substring(1)));
                 } catch (IOException error) {
                     return missingResource();
@@ -74,7 +76,17 @@ public final class MainActivity extends Activity {
                 if (fileCallback != null) fileCallback.onReceiveValue(null);
                 fileCallback = callback;
                 try {
-                    startActivityForResult(params.createIntent(), OPEN_FILE);
+                    Intent picker = params.createIntent();
+                    // Some WebViews pass only the first accepted type to the picker.
+                    // Keep the JSON restore intent unchanged.
+                    String accepted = String.join(",", params.getAcceptTypes());
+                    if (accepted.contains("text/plain") || accepted.contains(".txt")) {
+                        picker.setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[] {
+                            "text/plain", "text/tab-separated-values", "text/csv",
+                            "application/csv", "application/vnd.ms-excel", "application/octet-stream"
+                        });
+                    }
+                    startActivityForResult(picker, OPEN_FILE);
                 } catch (android.content.ActivityNotFoundException error) {
                     fileCallback = null;
                     callback.onReceiveValue(null);

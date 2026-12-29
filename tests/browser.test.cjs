@@ -20,8 +20,9 @@ after(async () => {
   if (server) await new Promise(resolve => server.close(resolve));
 });
 
-async function setup(t, mockSpeech = false, options = {}) {
+async function setup(t, mockSpeech = false, options = {}, initScript) {
   const context = await browser.newContext(options);
+  if (initScript) await context.addInitScript(initScript);
   t.after(() => context.close());
   if (mockSpeech) await context.addInitScript(() => {
     const voices = [
@@ -1802,4 +1803,141 @@ test('older library backups preserve their content and settings while new appear
   await page.locator('[data-speak-column="1"]').click();
   await page.waitForFunction(() => speechLog.length === 1 && document.querySelector('[data-speak-column="1"]').getAttribute('aria-pressed') === 'false');
   assert.deepEqual(await page.evaluate(() => speechLog[0]), { text: 'Vogel', voice: 'Microsoft Katja Online Natural', lang: 'de-DE', rate: 0.75 }, 'The speech controller reads preferences from the restored library, not the original object');
+});
+
+async function importTextFile(page, name, data) {
+  await page.setInputFiles('#fileInput', { name, mimeType: 'text/plain', buffer: Buffer.from(data) });
+  await page.waitForFunction(name => document.querySelector('#rawDataLabel').textContent === name, name);
+  await importData(page);
+  await page.locator('#retrieveButton').click();
+}
+
+test('Language Learning vocabulary imports both directions and routes mixed Android playback', async t => {
+  const { page } = await setup(t, false, {
+    viewport: { width: 360, height: 820 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce'
+  }, () => {
+    window.speechLog = [];
+    window.BellasprakNative = {
+      cancelSpeech() {},
+      discoverVoices() {
+        window.Bellasprak.android.setVoices([
+          { name: 'US standard', lang: 'en-US', voiceURI: 'us', quality: 300, localService: true },
+          { name: 'UK neural', lang: 'en-GB', voiceURI: 'uk', quality: 300, localService: false },
+          { name: 'Nynorsk', lang: 'nn-NO', voiceURI: 'nn', quality: 500, localService: true },
+          { name: 'Bokmål', lang: 'no-NO', voiceURI: 'nb', quality: 400, localService: true }
+        ]);
+      },
+      speak(id, text, lang, voice) {
+        window.speechLog.push({ text, lang, voice });
+        setTimeout(() => window.Bellasprak.android.receive(id, 'end'), 5);
+      }
+    };
+  });
+  const deck = 'Language Learning::Norwegian::Pre-A1::Vocabulary::Unit 01::Lesson 01';
+  await importTextFile(page, 'vocabulary.txt', [
+    '\uFEFF#separator:Pipe', '#html:false', '#notetype:LL2', '#deck column:4',
+    'en-US•nb-NO•W000041|en-US•a morning|nb-NO•en morgen|' + deck + '::EN-NB',
+    'nb-NO•en-US•W000041|nb-NO•en morgen|en-US•a morning|' + deck + '::NB-EN'
+  ].join('\r\n'));
+  assert.deepEqual(await page.locator('.header-name').evaluateAll(nodes => nodes.map(n => n.value)), ['English', 'Norwegian']);
+  assert.deepEqual(await page.locator('.source-cell').allTextContents(), ['a morning', 'en morgen']);
+  assert.equal(await page.locator('#sourceTableHead .language-flag svg').count(), 2);
+  assert.equal(await page.evaluate(async () => {
+    await document.fonts.ready;
+    return document.fonts.check('16px "Google Sans"') && sourceTableWrap.clientWidth === sourceTableWrap.scrollWidth;
+  }), true);
+  await page.locator('#practiceTab').click();
+  await page.locator('#revealAllButton').click();
+  assert.equal(await page.locator('#practiceTableHead .language-flag[aria-label="nb-NO"]').count(), 1);
+  assert.equal(await page.evaluate(() => practiceTableWrap.scrollWidth === practiceTableWrap.clientWidth && document.documentElement.scrollWidth <= innerWidth), true);
+  const play = await page.locator('.tts-button').first().boundingBox();
+  assert.ok(play.width >= 44 && play.height >= 44);
+  await page.locator('#sourceTab').click();
+  await page.locator('#deckTrigger').click();
+  await page.locator(`[data-deck="${deck}"]`).click();
+  await practice(page);
+  assert.equal(await page.locator('.practice-header-title').first().textContent(), 'Mixed');
+  await page.locator('[data-speak-column="0"]').click();
+  await page.waitForFunction(() => speechLog.length === 2);
+  assert.deepEqual(await page.evaluate(() => speechLog), [
+    { text: 'a morning', lang: 'en-GB', voice: 'uk' }, { text: 'en morgen', lang: 'nb-NO', voice: 'nb' }
+  ]);
+  await enableAnswers(page);
+  const answer = page.locator('.answer-input').first();
+  await answer.fill('en morgen');
+  await answer.press('Enter');
+  assert.equal(await page.locator('.answer-wrap.is-correct').count(), 1);
+});
+
+test('Language Learning examples without directives keep IDs hidden and choose natural voices for each field', async t => {
+  const { page } = await setup(t, true, { reducedMotion: 'reduce' });
+  const pairs = [
+    ['pl-PL', 'Dzień dobry!', 'ar-SA', 'صباح الخير!'],
+    ['es-MX', 'Hace sol.', 'pt-BR', 'Está ensolarado.'],
+    ['de-DE', 'Es ist kalt.', 'it-IT', 'Fa freddo.'],
+    ['fr-FR', 'Il neige.', 'ru-RU', 'Идёт снег.'],
+    ['sv-SE', 'Det regnar.', 'da-DK', 'Det regner.'],
+    ['is-IS', 'Það er hlýtt.', 'fi-FI', 'On lämmintä.'],
+    ['zh-CN', '天黑了。', 'ja-JP', '暗くなりました。'],
+    ['ko-KR', '바람이 불어요.', 'pt-PT', 'Está vento.']
+  ];
+  await page.evaluate(pairs => {
+    const locales = pairs.flatMap(([a, , b]) => [a, b]);
+    speechSynthesis.getVoices = () => locales.flatMap(lang => [
+      { lang, name: 'Local ' + lang, localService: true },
+      { lang, name: 'Natural ' + lang, localService: false }
+    ]);
+  }, pairs);
+  const rows = pairs.map(([a, left, b, right], i) =>
+    `${a}•${b}•PRE_A1_U01_L01•ex-000${i}|${a}•${left}|${b}•${right}|Examples::Session 01`);
+  await importTextFile(page, 'examples.txt', rows.join('\n'));
+  assert.equal(await page.locator('.header-name').count(), 2);
+  assert.equal(await page.locator('.source-cell .language-flag svg').count(), pairs.length * 2);
+  const cells = await page.locator('.source-text').evaluateAll(nodes => nodes.map(n => [n.lang, n.textContent]));
+  assert.deepEqual(cells, pairs.flatMap(([a, left, b, right]) => [[a, left], [b, right]]));
+  assert.equal(await page.locator('.source-text[lang="ar-SA"]').evaluate(n => getComputedStyle(n).direction), 'rtl');
+  await page.locator('#practiceTab').click();
+  await setPracticeGroupSize(page, pairs.length);
+  for (const index of [0, 1]) {
+    const button = page.locator(`[data-speak-column="${index}"]`);
+    await button.click();
+    await page.waitForFunction(index => speechLog.length === index, pairs.length * (index + 1));
+  }
+  assert.deepEqual(await page.evaluate(() => speechLog.map(item => [item.lang, item.text, item.voice])),
+    [0, 2].flatMap(i => pairs.map(row => [row[i], row[i + 1], 'Natural ' + row[i]])));
+  await page.locator('#sourceTab').click();
+  await page.locator('#fieldName0').fill('Prompt');
+  await page.locator('#fieldLanguage0').selectOption('fr-FR');
+  assert.equal(await page.locator('.source-text').first().getAttribute('lang'), 'fr-FR');
+  await page.locator('#fieldLanguage0').selectOption('auto');
+  assert.equal(await page.locator('.source-text').first().getAttribute('lang'), 'pl-PL');
+  assert.equal(await page.locator('#fieldName0').inputValue(), 'Prompt');
+});
+
+test('Language Learning untagged files keep quoted content and editable headers across reload', async t => {
+  const { page } = await setup(t, false, { reducedMotion: 'reduce' });
+  await importTextFile(page, 'phrases.csv', '"Part one,\npart two","<hello> • a | b"');
+  assert.equal(await page.locator('#deckTriggerLabel').textContent(), 'phrases');
+  assert.deepEqual(await page.locator('.source-text').allTextContents(), ['Part one,\npart two', '<hello> • a | b']);
+  await page.locator('#fieldName1').fill('Context');
+  await page.locator('#fieldLanguage1').selectOption('es-MX');
+  // Check the committed values before navigating away. A delay here would
+  // hide regressions where an edit is still waiting on the typing debounce.
+  const field = await page.evaluate(async () => {
+    const request = indexedDB.open('lingodeck-library');
+    const db = await new Promise(resolve => { request.onsuccess = () => resolve(request.result); });
+    const read = db.transaction('library').objectStore('library').get('current');
+    const saved = await new Promise(resolve => { read.onsuccess = () => resolve(read.result); });
+    db.close();
+    return saved.deckSettings.phrases.fields[1];
+  });
+  assert.equal(field.name, 'Context');
+  assert.equal(field.language, 'es-MX');
+  await page.reload();
+  await ready(page);
+  assert.equal(await page.locator('#fieldName1').inputValue(), 'Context');
+  assert.equal(await page.locator('#fieldLanguage1').inputValue(), 'es-MX');
+  assert.equal(await page.locator('.source-text').last().textContent(), '<hello> • a | b');
+  await page.locator('#practiceTab').click();
+  assert.equal(await page.locator('#practiceTableHead .language-flag[aria-label="es-MX"]').count(), 1);
 });

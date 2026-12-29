@@ -10,8 +10,6 @@
   var content = Bellasprak.content;
   var escapeHtml = content.escapeHtml;
   var escapeAttr = content.escapeAttr;
-  var sanitizeHtml = content.sanitizeHtml;
-  var stripHtml = content.stripHtml;
   var normalizeAnswer = content.normalizeAnswer;
   var normalizeUploadedText = content.normalizeUploadedText;
   var parseData = content.parseData;
@@ -20,6 +18,7 @@
   var state = {
     records: [],
     fields: [],
+    columns: [],
     decks: [],
     pendingDeck: '',
     activeDeck: '',
@@ -49,6 +48,7 @@
   var defaultThemeColors = { accent: getComputedStyle(document.documentElement).getPropertyValue('--blue').trim(), paper: getComputedStyle(document.documentElement).getPropertyValue('--paper').trim() };
   var storageReady = false;
   var saveTimer = null;
+  var importFilename = '';
 
   var els = {
     sourceTab: document.getElementById('sourceTab'),
@@ -105,7 +105,7 @@
 
   var libraryStore = Bellasprak.library.createStore(storageWarning);
   var speech = Bellasprak.speech.create({
-    state: state, els: els, getCurrentChunk: getCurrentChunk, showToast: showToast,
+    state: state, els: els, getFieldSpeech: getFieldSpeech, getCurrentChunk: getCurrentChunk, showToast: showToast,
     getPreferences: function () { return library.preferences; }
   });
   var cancelSpeech = speech.cancelSpeech;
@@ -163,11 +163,12 @@
   function rememberSourceColumns() {
     if (!state.fields.length) return;
     if (library.preferences.retainHeaders) library.preferences.retainedHeaders = state.fields.map(function (field) { return field.name; });
-    if (library.preferences.retainLanguages) library.preferences.retainedLanguages = state.fields.map(function (field) { return field.language; });
+    if (library.preferences.retainLanguages) library.preferences.retainedLanguages = state.fields.map(function (field, index) { return isMixed(index) ? null : field.language; });
   }
 
   function persistLibrary() {
     if (state.restoring) return libraryStore.pending();
+    window.clearTimeout(saveTimer);
     saveCurrentDeck();
     library.session = { deck: state.activeDeck, chunk: getOrderedChunkIndex(), view: els.practiceView.hidden ? 'source' : 'practice' };
     return libraryStore.save(library);
@@ -179,18 +180,27 @@
     saveTimer = window.setTimeout(persistLibrary, 150);
   }
 
+  function deckLabel(path) {
+    return path.split('::').join(' › ');
+  }
+
+  function displayCount(element, count, noun) {
+    element.textContent = String(count);
+    element.nextSibling.textContent = ' ' + noun + (count === 1 ? '' : 's');
+  }
+
   function syncLibraryUI() {
     state.records = library.records;
     state.decks = Array.from(new Set(state.records.map(function (record) { return record.deck; }))).sort();
     var hasRecords = state.records.length > 0;
-    els.recordCount.textContent = String(state.records.length);
-    els.deckCount.textContent = String(state.decks.length);
-    els.fieldCount.textContent = String(state.fields.length);
+    displayCount(els.recordCount, state.records.length, 'record');
+    displayCount(els.deckCount, state.decks.length, 'deck');
+    displayCount(els.fieldCount, state.fields.length, 'field');
     els.libraryControls.hidden = !hasRecords;
     els.deckTrigger.disabled = !hasRecords;
     els.retrieveButton.disabled = !state.pendingDeck || !hasRecords;
     els.deleteDeckButton.disabled = !state.pendingDeck || !hasRecords;
-    els.deckTriggerLabel.textContent = state.pendingDeck || 'Import data to choose a deck';
+    els.deckTriggerLabel.textContent = deckLabel(state.pendingDeck) || 'Import data to choose a deck';
     renderDeckMenu();
     updateTopStatus();
   }
@@ -278,7 +288,8 @@
     toast.className = 'toast ' + (type || 'info');
     toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
     toast.innerHTML = '<span class="toast-icon">' + (type === 'success' ? '✓' : type === 'error' ? '!' : 'i') + '</span><span>' + escapeHtml(message) + '</span>';
-    els.toastRegion.appendChild(toast);
+    // Keep the latest feedback clear of the practice controls on phones.
+    els.toastRegion.replaceChildren(toast);
 
     window.setTimeout(function () {
       toast.classList.add('is-leaving');
@@ -291,10 +302,10 @@
   function updateTopStatus() {
     if (state.activeRows.length) {
       els.statusDot.classList.add('ready');
-      els.topStatusText.textContent = state.activeRows.length + ' cards ready';
+      els.topStatusText.textContent = state.activeRows.length + (state.activeRows.length === 1 ? ' card ready' : ' cards ready');
     } else if (state.records.length) {
       els.statusDot.classList.add('ready');
-      els.topStatusText.textContent = state.records.length + ' records parsed';
+      els.topStatusText.textContent = state.records.length + (state.records.length === 1 ? ' record parsed' : ' records parsed');
     } else {
       els.statusDot.classList.remove('ready');
       els.topStatusText.textContent = 'Waiting for data';
@@ -409,7 +420,11 @@
     if (!storageReady || els.importDialog.open) return;
     els.parseButton.disabled = true;
     try {
-      var result = parseData(els.rawInput.value);
+      if (!els.rawInput.value && !importFilename) {
+        els.rawInput.value = sampleData;
+        setImportSource('');
+      }
+      var result = parseData(els.rawInput.value, importFilename);
       var importedDecks = new Set(result.records.map(function (record) { return record.deck; }));
       var overlaps = Array.from(importedDecks).filter(function (deck) { return state.decks.indexOf(deck) >= 0; });
       if (overlaps.length && !(await confirmImport(overlaps.length))) return;
@@ -420,10 +435,10 @@
       state.fields = [];
       els.libraryFilter.value = 'all';
       syncLibraryUI();
-      els.fieldCount.textContent = String(result.maxFields);
+      displayCount(els.fieldCount, result.maxFields, 'field');
       await persistLibrary();
 
-      var message = result.records.length + ' records imported across ' + importedDecks.size + (importedDecks.size === 1 ? ' deck.' : ' decks.');
+      var message = result.records.length + (result.records.length === 1 ? ' record imported across ' : ' records imported across ') + importedDecks.size + (importedDecks.size === 1 ? ' deck.' : ' decks.');
       if (result.errors) {
         message += ' ' + result.errors + (result.errors === 1 ? ' malformed row was skipped.' : ' malformed rows were skipped.');
       }
@@ -441,6 +456,69 @@
 
   function isDeckMatch(recordDeck, selectedDeck) {
     return recordDeck === selectedDeck || recordDeck.indexOf(selectedDeck + '::') === 0;
+  }
+
+  // Imported fields stay intact in the library. Source, practice, answers and
+  // speech all use this same interpretation, including in shuffled groups.
+  var parsedFields = new WeakMap();
+  function readField(record, index) {
+    if (!parsedFields.has(record)) parsedFields.set(record, []);
+    var cells = parsedFields.get(record);
+    if (!cells[index]) cells[index] = content.readCell(record, index);
+    return cells[index];
+  }
+
+  function inferColumn(records, index) {
+    var codes = new Set();
+    var name = '';
+    records.forEach(function (record) {
+      var code = readField(record, index).tag;
+      if (code) codes.add(code);
+      if (!name && record.fieldNames) name = record.fieldNames[index];
+    });
+    return { tags: Array.from(codes), title: name || 'Field ' + (index + 1) };
+  }
+
+  function isMixed(index) {
+    return !state.fields[index].manualLanguage && state.columns[index].tags.length > 1;
+  }
+
+  function languageName(code) {
+    // Short names leave room for a flag and an editable title on phones.
+    if (code === 'zh-CN') return 'Chinese';
+    if (code === 'nb-NO') return 'Norwegian';
+    return languages.find(function (item) { return item.code === code; }).label.split(' (')[0];
+  }
+
+  function suggestedTitle(index) {
+    if (isMixed(index)) return 'Mixed';
+    if (state.columns[index].tags.length) return languageName(state.fields[index].language);
+    return state.columns[index].title;
+  }
+
+  function getFieldSpeech(record, index) {
+    var cell = readField(record, index);
+    var field = state.fields[index];
+    return {
+      text: cell.text,
+      locale: (!field.manualLanguage && cell.tag) || field.language,
+      manual: field.manualLanguage
+    };
+  }
+
+  function flag(code) {
+    return '<span class="language-flag" role="img" title="' + code + '" aria-label="' + code + '">' + config.flags[code] + '</span>';
+  }
+
+  function columnFlags(index) {
+    var codes = isMixed(index) ? state.columns[index].tags.slice(0, 2) : [state.fields[index].language];
+    return '<span class="column-flags">' + codes.map(flag).join('') + '</span>';
+  }
+
+  function fieldContent(record, index, className) {
+    var locale = getFieldSpeech(record, index).locale;
+    return (isMixed(index) ? flag(locale) : '') +
+      '<span class="' + className + '" lang="' + locale + '" dir="auto">' + readField(record, index).html + '</span>';
   }
 
   function retrieveData(restoring) {
@@ -468,19 +546,32 @@
     state.reviewLoop = 'none';
     var saved = library.deckSettings[state.activeDeck] || {};
     var width = matching.reduce(function (maximum, record) { return Math.max(maximum, record.fields.length); }, 0);
-    state.fields = Array.from({ length: width }, function (_, index) {
+    state.columns = Array.from({ length: width }, function (_, index) { return inferColumn(matching, index); });
+    state.fields = state.columns.map(function (column, index) {
       var previous = saved.fields && saved.fields[index];
-      var field = previous ? Object.assign({}, previous) : { name: 'Field ' + (index + 1), language: index === 1 ? 'de-DE' : 'en-US', enabled: true, visible: false };
-      // Retained metadata follows the rightmost columns; record contents never move.
-      if (library.preferences.retainHeaders) {
-        var headerIndex = index + library.preferences.retainedHeaders.length - width;
-        field.name = library.preferences.retainedHeaders[headerIndex] || 'Field ' + (index + 1);
+      var field = previous ? Object.assign({}, previous) : { enabled: true, visible: false, manualLanguage: false, manualName: false };
+      if (!field.manualLanguage) field.language = column.tags[0] || (index === 1 ? 'de-DE' : 'en-US');
+      // The optional retained templates still follow the rightmost columns.
+      // Missing template entries leave any new file metadata in effect.
+      var prefs = library.preferences;
+      if (prefs.retainHeaders) {
+        var retainedName = prefs.retainedHeaders[index + prefs.retainedHeaders.length - width];
+        if (retainedName) {
+          field.name = retainedName;
+          field.manualName = true;
+        }
       }
-      if (library.preferences.retainLanguages) {
-        var languageIndex = index + library.preferences.retainedLanguages.length - width;
-        field.language = library.preferences.retainedLanguages[languageIndex] || 'en-US';
+      if (prefs.retainLanguages) {
+        var retainedCode = prefs.retainedLanguages[index + prefs.retainedLanguages.length - width];
+        if (retainedCode || !column.tags.length) {
+          field.language = retainedCode || 'en-US';
+          field.manualLanguage = true;
+        }
       }
       return field;
+    });
+    state.fields.forEach(function (field, index) {
+      if (!field.manualName) field.name = suggestedTitle(index);
     });
     if (!state.fields.some(function (field) { return field.enabled; })) state.fields[0].enabled = true;
     state.answerField = Number.isInteger(saved.answerField) && state.fields[saved.answerField] && state.fields[saved.answerField].enabled ? saved.answerField : -1;
@@ -494,7 +585,7 @@
     populateRanges();
     renderPractice();
     updateTopStatus();
-    els.fieldCount.textContent = String(state.fields.length);
+    displayCount(els.fieldCount, state.fields.length, 'field');
     if (!restoring) {
       persistLibrary();
       showToast(matching.length + (matching.length === 1 ? ' card is' : ' cards are') + ' ready to practice.', 'success');
@@ -507,24 +598,34 @@
     }).join('');
   }
 
+  function columnOptions(field, index) {
+    var tags = state.columns[index].tags;
+    var auto = tags.length && !field.manualLanguage;
+    var label = tags.length > 1 ? 'Auto · Per row' : 'Auto · ' + (tags.length ? languageName(tags[0]) : '');
+    return (tags.length ? '<option value="auto"' + (auto ? ' selected' : '') + '>' + label + '</option>' : '') +
+      languageOptions(auto ? '' : field.language);
+  }
+
   function renderSourceTable() {
     var headerCells = state.fields.map(function (field, index) {
       return '<th scope="col">' +
         '<div class="header-control">' +
           '<label class="sr-only" for="fieldName' + index + '">Name for field ' + (index + 1) + '</label>' +
-          '<input class="header-name" id="fieldName' + index + '" data-field-name="' + index + '" value="' + escapeAttr(field.name) + '" aria-label="Editable name for field ' + (index + 1) + '">' +
+          '<div class="editable-title">' + columnFlags(index) +
+          '<input class="header-name" dir="auto" id="fieldName' + index + '" data-field-name="' + index + '" value="' + escapeAttr(field.name) + '" aria-label="Editable name for field ' + (index + 1) + '"></div>' +
           '<label class="sr-only" for="fieldLanguage' + index + '">Speech language for ' + escapeHtml(field.name) + '</label>' +
           '<select class="language-select" id="fieldLanguage' + index + '" data-field-language="' + index + '" aria-label="Speech language for ' + escapeAttr(field.name) + '">' +
-            languageOptions(field.language) +
+            columnOptions(field, index) +
           '</select>' +
         '</div>' +
       '</th>';
     }).join('');
 
+    els.sourceTableWrap.classList.toggle('pair-layout', state.fields.length <= 2);
     els.sourceTableHead.innerHTML = '<tr><th class="number-col" scope="col">#</th>' + headerCells + '</tr>';
     els.sourceTableBody.innerHTML = state.activeRows.map(function (record, rowIndex) {
       var cells = state.fields.map(function (_, fieldIndex) {
-        return '<td class="source-cell">' + sanitizeHtml(record.fields[fieldIndex] || '') + '</td>';
+        return '<td class="source-cell">' + fieldContent(record, fieldIndex, 'source-text') + '</td>';
       }).join('');
       return '<tr style="animation-delay:' + Math.min(rowIndex * 24, 180) + 'ms"><td class="number-col">' + (rowIndex + 1) + '</td>' + cells + '</tr>';
     }).join('');
@@ -667,9 +768,10 @@
       var visible = isColumnVisible(fieldIndex);
       var name = state.fields[fieldIndex].name;
       visibleColumns[fieldIndex] = visible;
-      return '<th scope="col" class="reference-heading' + (visible ? '' : ' is-concealed') + '" data-practice-field="' + fieldIndex + '"><div class="practice-table-header"><span class="practice-header-title" title="' + escapeAttr(name) + '">' + escapeHtml(name) + '</span><div class="practice-header-actions">' + visibilityControl(fieldIndex, visible, name) + '<button class="header-icon column-audio" type="button" data-speak-column="' + fieldIndex + '" data-column-name="' + escapeAttr(name) + '" aria-label="Play entire ' + escapeAttr(name) + ' column in this group" title="Play entire column · ' + escapeAttr(name) + '" aria-pressed="false">' + icons.play + '</button></div></div></th>';
+      return '<th scope="col" class="reference-heading' + (visible ? '' : ' is-concealed') + '" data-practice-field="' + fieldIndex + '"><div class="practice-table-header"><div class="practice-title-line">' + columnFlags(fieldIndex) + '<span class="practice-header-title" dir="auto" title="' + escapeAttr(name) + '">' + escapeHtml(name) + '</span></div><div class="practice-header-actions">' + visibilityControl(fieldIndex, visible, name) + '<button class="header-icon column-audio" type="button" data-speak-column="' + fieldIndex + '" data-column-name="' + escapeAttr(name) + '" aria-label="Play entire ' + escapeAttr(name) + ' column in this group" title="Play entire column · ' + escapeAttr(name) + '" aria-pressed="false">' + icons.play + '</button></div></div></th>';
     }).join('');
 
+    els.practiceTableWrap.classList.toggle('pair-layout', selectedFields.length <= 2 && !library.preferences.answersEnabled);
     els.practiceTableHead.innerHTML = '<tr>' +
       '<th class="number-col practice-number-col" scope="col"><span aria-hidden="true">#</span><span class="sr-only">Item and reference visibility</span></th>' +
       (library.preferences.answersEnabled ? '<th class="answer-col' + (state.answerCollapsed ? ' is-collapsed' : '') + '" scope="col"><div class="practice-table-header"><span class="practice-header-title" title="' + escapeAttr(answerContract) + '">Your answer</span><div class="practice-header-actions">' + visibilityControl('answer', !state.answerCollapsed, 'answer') + '</div><span class="answer-contract sr-only">' + escapeHtml(answerContract) + '</span></div></th>' : '') +
@@ -684,15 +786,15 @@
       var rowNumber = startNumber + localIndex;
 
       var referenceCells = selectedFields.map(function (fieldIndex) {
-        var text = record.fields[fieldIndex] || '';
+        var cell = readField(record, fieldIndex);
         if (!isVisible && !state.fields[fieldIndex].visible) {
           return '<td class="reference-cell' + (visibleColumns[fieldIndex] ? '' : ' is-concealed') + '" data-practice-field="' + fieldIndex + '"><span class="hidden-reference" aria-label="Hidden reference">•••••</span></td>';
         }
 
         return '<td class="reference-cell" data-practice-field="' + fieldIndex + '">' +
           '<div class="reference-content">' +
-            '<span class="reference-text">' + sanitizeHtml(text) + '</span>' +
-            (stripHtml(text) ? '<button class="tts-button" type="button" data-speak-row="' + localIndex + '" data-speak-field="' + fieldIndex + '" aria-label="Play ' + escapeAttr(state.fields[fieldIndex].name) + '" title="Play pronunciation" aria-pressed="false">' + icons.play + '</button>' : '') +
+            fieldContent(record, fieldIndex, 'reference-text') +
+            (cell.text ? '<button class="tts-button" type="button" data-speak-row="' + localIndex + '" data-speak-field="' + fieldIndex + '" aria-label="Play ' + escapeAttr(state.fields[fieldIndex].name) + '" title="Play pronunciation" aria-pressed="false">' + icons.play + '</button>' : '') +
           '</div>' +
         '</td>';
       }).join('');
@@ -749,7 +851,7 @@
     els.completeDeckButton.disabled = !hasRows;
     els.completeDeckButton.textContent = library.completed[state.activeDeck] ? 'Reviewed today' : 'Mark completed';
     els.undoCompletionButton.hidden = !library.completed[state.activeDeck];
-    els.activeDeckName.textContent = state.activeDeck;
+    els.activeDeckName.textContent = deckLabel(state.activeDeck);
     els.activeDeckName.style.overflowWrap = 'anywhere';
     els.reviewDate.textContent = library.completed[state.activeDeck] ? 'Completed · Last reviewed ' + new Date(library.completed[state.activeDeck]).toLocaleDateString() : '';
     els.groupPosition.textContent = hasRows ? 'Group ' + (state.chunkIndex + 1) + ' of ' + chunkCount + ' · Words ' + (state.chunkIndex * state.chunkSize + 1) + '–' + Math.min((state.chunkIndex + 1) * state.chunkSize, state.reviewRows.length) + ' of ' + state.reviewRows.length + (state.reviewShuffled ? ' · Shuffled round' : '') : 'No group selected';
@@ -818,9 +920,9 @@
 
     var practice = getRowPractice(record.id);
     practice.value = input.value;
-    var normalized = normalizeAnswer(input.value);
+    var normalized = normalizeAnswer(escapeHtml(input.value));
     var accepted = (state.answerField < 0 ? getSelectedFieldIndexes() : [state.answerField]).map(function (fieldIndex) {
-      return normalizeAnswer(record.fields[fieldIndex] || '');
+      return normalizeAnswer(escapeHtml(readField(record, fieldIndex).text));
     }).filter(Boolean);
     practice.result = normalized && accepted.indexOf(normalized) >= 0 ? 'correct' : 'incorrect';
 
@@ -1083,7 +1185,7 @@
       return '<label class="field-option">' +
         '<input type="checkbox" data-field-toggle="' + index + '"' + (state.tempEnabledFields[index] ? ' checked' : '') + '>' +
         '<span class="field-option-name">' + escapeHtml(field.name) + '</span>' +
-        '<span class="language-badge">' + escapeHtml(language ? language.label : field.language) + '</span>' +
+        '<span class="language-badge">' + escapeHtml(isMixed(index) ? 'Per row' : language.label) + '</span>' +
       '</label>';
     }).join('');
     updateFieldDialogState();
@@ -1145,18 +1247,31 @@
     }
   });
 
+  function setImportSource(filename) {
+    importFilename = filename;
+    document.getElementById('rawDataLabel').textContent = filename || 'Anki data';
+    document.getElementById('parseLabel').textContent = (filename || els.rawInput.value) ? 'Parse data' : 'Try sample';
+  }
+
+  els.rawInput.addEventListener('input', function (event) {
+    // Small corrections to an uploaded file keep its fallback deck name.
+    if (!els.rawInput.value || event.inputType === 'insertFromPaste') setImportSource('');
+    else if (!importFilename) document.getElementById('parseLabel').textContent = 'Parse data';
+  });
   els.fileInput.addEventListener('change', function () {
     var file = els.fileInput.files && els.fileInput.files[0];
     if (!file) return;
-    if (!/\.txt$/i.test(file.name) && file.type !== 'text/plain') {
-      showToast('Choose a .txt file.', 'error');
-      els.fileInput.value = '';
+    els.fileInput.value = '';
+    if (!/\.(txt|tsv|csv)$/i.test(file.name) && !/^text\/(plain|csv|tab-separated-values)$/i.test(file.type)) {
+      showToast('Choose a TXT, TSV or CSV file.', 'error');
       return;
     }
 
     var reader = new FileReader();
     reader.onload = function () {
       els.rawInput.value = normalizeUploadedText(reader.result);
+      setImportSource(file.name);
+      els.rawInput.scrollTop = 0;
       els.rawInput.scrollLeft = 0;
       showToast(file.name + ' is ready to parse.', 'success');
     };
@@ -1184,7 +1299,7 @@
     var option = event.target.closest('.deck-option');
     if (!option) return;
     state.pendingDeck = option.getAttribute('data-deck');
-    els.deckTriggerLabel.textContent = state.pendingDeck;
+    els.deckTriggerLabel.textContent = deckLabel(state.pendingDeck);
     els.retrieveButton.disabled = false;
     renderDeckMenu();
     closeDeckMenu();
@@ -1209,7 +1324,9 @@
     var input = event.target.closest('[data-field-name]');
     if (!input) return;
     var index = Number(input.getAttribute('data-field-name'));
-    state.fields[index].name = input.value.trim() || 'Field ' + (index + 1);
+    state.fields[index].manualName = Boolean(input.value.trim());
+    state.fields[index].name = input.value.trim() || suggestedTitle(index);
+    document.getElementById('fieldLanguage' + index).setAttribute('aria-label', 'Speech language for ' + state.fields[index].name);
     scheduleSave();
   });
 
@@ -1217,9 +1334,15 @@
     var languageSelect = event.target.closest('[data-field-language]');
     if (languageSelect) {
       var index = Number(languageSelect.getAttribute('data-field-language'));
-      state.fields[index].language = languageSelect.value;
-      scheduleSave();
-      showToast(state.fields[index].name + ' speech set to ' + languageSelect.options[languageSelect.selectedIndex].text + '.', 'info');
+      var field = state.fields[index];
+      field.manualLanguage = languageSelect.value !== 'auto';
+      field.language = field.manualLanguage ? languageSelect.value : state.columns[index].tags[0];
+      if (!field.manualName) field.name = suggestedTitle(index);
+      var choice = languageSelect.options[languageSelect.selectedIndex].text;
+      renderSourceTable();
+      document.getElementById('fieldLanguage' + index).focus({ preventScroll: true });
+      persistLibrary();
+      showToast(field.name + ' speech set to ' + choice + '.', 'info');
       return;
     }
 
@@ -1227,9 +1350,10 @@
     if (nameInput) {
       var fieldIndex = Number(nameInput.getAttribute('data-field-name'));
       if (!nameInput.value.trim()) {
-        nameInput.value = 'Field ' + (fieldIndex + 1);
-        state.fields[fieldIndex].name = nameInput.value;
+        nameInput.value = suggestedTitle(fieldIndex);
       }
+      // Flush the typing debounce when the user commits an edit.
+      persistLibrary();
     }
   });
 
@@ -1404,8 +1528,7 @@
   els.previewLanguage.innerHTML = languageOptions('en-US');
   els.previewLanguage.addEventListener('change', function () { cancelSpeech(); renderVoiceOptions(); });
   els.previewVoiceButton.addEventListener('click', function () {
-    var previews = { 'en-US': 'A little practice every day.', 'es-ES': 'Un poco de práctica cada día.', 'de-DE': 'Jeden Tag ein wenig üben.', 'fr-FR': 'Un peu de pratique chaque jour.', 'pt-BR': 'Um pouco de prática todos os dias.', 'nb-NO': 'Litt øvelse hver dag.', 'it-IT': 'Un po’ di pratica ogni giorno.', 'ko-KR': '매일 조금씩 연습하세요.', 'ja-JP': '毎日少しずつ練習しましょう。' };
-    playSpeech(previews[els.previewLanguage.value], els.previewLanguage.value, els.previewVoiceButton);
+    playSpeech(config.previews[els.previewLanguage.value], els.previewLanguage.value, els.previewVoiceButton);
   });
   els.displayScale.addEventListener('change', function () {
     library.preferences.displayScale = Number(els.displayScale.value);
@@ -1496,8 +1619,8 @@
           if (!input || typeof input.data !== 'string' || !input.data.trim()) {
             throw new Error('data must be a non-empty string');
           }
-          parseData(input.data);
           els.rawInput.value = normalizeUploadedText(input.data);
+          setImportSource('');
           var result = await handleParse();
           if (!result) throw new Error('Import was canceled or the library is not ready.');
           switchView('source');
@@ -1533,7 +1656,7 @@
             throw new Error('No parsed rows match that deck');
           }
           state.pendingDeck = requestedDeck;
-          els.deckTriggerLabel.textContent = requestedDeck;
+          els.deckTriggerLabel.textContent = deckLabel(requestedDeck);
           renderDeckMenu();
           retrieveData();
           return {
@@ -1590,7 +1713,6 @@
     });
   }
 
-  els.rawInput.value = sampleData;
   applyTheme();
   updateTopStatus();
   updatePracticeControls();

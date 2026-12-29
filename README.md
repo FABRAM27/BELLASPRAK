@@ -1,15 +1,21 @@
 # Bellasprak
 
-Bellasprak prepares vocabulary for Anki through small, predictable, ordered groups,
-visual recognition, and pronunciation. Ordered practice remains the default;
-optional shuffled review rounds add variety without changing stored vocabulary.
-Anki remains responsible for long-term retention and spaced repetition.
+Bellasprak helps you practice the vocabulary and examples from Language Learning
+before you review them in Anki. Import a text file, choose a deck and listen,
+reveal the translations or type answers. You can review in order or shuffle a round.
 
 **[Bellasprak Documentation](docs/handbook.md)** — user guide, architecture, Preferred Voices, build and release, and verification.
 
 ## Install on Android
 
-[Download Bellasprak.apk](https://github.com/FABRAM27/LINGODECKSAP/raw/refs/tags/v1.0.0-android/distribution/Bellasprak.apk).
+The current source is **1.1.0**. See the [Android build guide](docs/build-release.md)
+for signing and installation. The [previous 1.0.0 APK](https://github.com/FABRAM27/BELLASPRAK/raw/refs/tags/v1.0.0-android/distribution/Bellasprak.apk)
+predates automatic Language Learning imports.
+
+If you have the **Bellasprak LL** preview, it installs alongside Bellasprak.
+Use **Settings → Back up library** in the original app and **Restore backup**
+in the preview before importing new files. Restoring replaces the destination library.
+
 Open the downloaded file on your Galaxy A26 and allow installation from the app
 that opened it if Android prompts. Bellasprak supports Android 8.0 and later.
 Keep Android System WebView updated through Google Play.
@@ -20,19 +26,16 @@ the automatic choice. Android uses the device’s active text-to-speech engine.
 Install language data in Android’s text-to-speech settings for offline playback.
 When a preferred network voice fails, Bellasprak tries a local voice.
 
-Decks are stored on each device or browser profile. To move a library between
-editions, use **Settings → Back up library** and then **Restore backup** in the
-other edition. Android opens the system file picker for imports, saving backups,
-and restoring them.
+Decks are stored on each device or browser profile. Android opens the system
+file picker for imports, saving backups and restoring them.
 
 ## Open in a browser
 
-[Download the browser edition](https://github.com/FABRAM27/LINGODECKSAP/raw/refs/tags/v1.0.0-android/distribution/Bellasprak-browser.zip)
-and extract it, or download the repository.
+[Download the current source](https://github.com/FABRAM27/BELLASPRAK/archive/refs/heads/main.zip)
+and extract the ZIP. The [older 1.0.0 browser edition](https://github.com/FABRAM27/BELLASPRAK/raw/refs/tags/v1.0.0-android/distribution/Bellasprak-browser.zip) remains available.
 
 Open `lingodeck.html` in a modern browser.
-Keep the `assets/` folder beside that HTML file; it is no longer a single-file
-application. The app needs no installation, build step, account, or backend.
+Keep the `assets/` folder beside that HTML file. The app needs no installation, build step, account, or backend.
 Browser voices and online speech engines may need an internet connection.
 
 For a consistent local web address, an optional development server is:
@@ -56,9 +59,10 @@ original development conversations and historical product name.
 lingodeck.html              Page markup; existing launch URL is preserved
 assets/
   css/app.css              Styles, layout, responsive rules, base color tokens
+  fonts/                    Google Sans variable fonts and SIL Open Font License
   icons/favicon.svg        Existing application icon
   js/config.js             Languages, themes, Useful Keys, icons, sample vocabulary
-  js/content.js            Native import parser, HTML safety, answer normalization
+  js/content.js            Anki and delimited imports, field tags, HTML safety, answer checks
   js/library.js            Backup validation, IndexedDB, revisions, serialized saves
   js/android.js            Android bridge adapter, inactive in browsers
   js/speech.js             Voice selection, playback queue, cancellation, fallback
@@ -82,20 +86,29 @@ before changing module boundaries or storage behavior.
 
 ## Import and practice
 
-- Paste the existing native export or use **Add file**, then **Parse data**.
-  The import format is unchanged: `|` separates metadata, `↑` separates fields,
-  `↓` separates records, and `::` defines deck hierarchy. Multiline text-file
-  exports are also supported.
-- Imports add to the browser's library. Importing an existing deck asks before
-  updating it; other decks and completion markers are retained.
-- Choose a deck or parent deck and click **Retrieve data**. Record order is kept.
-- Source's **Retain table headers** and **Retain column languages** are independent,
-  opt-in options. When enabled, each reuses the current setup on every deck load,
-  including decks with saved settings, aligned from the right. A wider deck gets
-  extra columns on the left named **Field 1**, **Field 2**, and so on, with English
-  for extra retained-language columns. A narrower deck keeps only the rightmost
-  headers/languages. This changes metadata, not vocabulary fields or their order.
-  Options and the current retained setup persist across visits and backups.
+1. On **Source**, choose **Add file** and select `vocabulary.txt` or `examples.txt`.
+   Select **Parse data** and repeat for the other file. You can also paste an
+   export or use **Try sample** with the input empty.
+2. Choose a deck or parent and select **Retrieve data**. The app keeps the file
+   order and asks before replacing an existing deck. The project’s ID stays in
+   the library. Front and Back become the two study columns.
+3. A tag such as `pl-PL•dzień dobry` supplies a Polish title, flag and voice.
+   Only `dzień dobry` appears in practice, speech and answer checks. A parent
+   with both translation directions uses **Auto · Per row** in mixed columns.
+4. Edit the title and speech selector independently. Clear a custom title to
+   restore its suggestion. Choose **Auto** to follow the tags again.
+   **Keep titles** and **Keep languages** each carry settings to other decks,
+   aligned from the right. Leave them off for each deck to use its own settings.
+5. Open **Practice**. Tap a header play button for the group or a row play
+   button for a single entry. Tap again to stop.
+
+The [import guide](docs/usage.md#supported-import-text) covers UTF-8 TXT, TSV,
+CSV, Anki text headers and the original `Basic|Deck|word↑translation` format.
+For a file without a deck, its filename supplies a default. Untagged entries
+use editable column settings. The app saves your choices in the library and backups.
+
+### Practice controls
+
 - Settings → **Entries per practice group** accepts a directly typed positive
   whole number. Press Enter or leave the field to apply. The default is **5**,
   including older saved libraries and backups without this preference. Empty,
@@ -125,7 +138,7 @@ before changing module boundaries or storage behavior.
 - Typing is optional. Enter checks a typed answer and advances to the next
   editable row. Settings can restrict checking to one included field; the default
   continues to accept any included field.
-- Each item's icon-only **eye / eye-off** control is directly beside its number,
+- Each item's **eye / eye-off** control appears with its number,
   with View/Hide tooltips and accessible labels. It reveals
   or hides only that row's reference content, using the same visibility state as
   before; revealing still clears/disables that row's answer. There is no separate
@@ -190,12 +203,12 @@ visibility, and opening settings stop playback. Collapsing the Answer column
 does not interrupt audio. A remote-voice failure retries locally and uses that
 fallback for the rest of the current sequence.
 
-One Settings panel controls universal playback speed and voice previews. The
-existing locale matching, natural/enhanced voice ranking, and remote-to-local
-retry behavior are preserved. Available voices are listed in automatic selection
-order, preferred first. Actual availability and pronunciation depend on the
-browser, operating system, installed voices, and connection; a natural voice
-cannot be supplied when the browser does not expose one.
+**Settings → Voices** lets you preview the [17 languages and 20 locales](docs/voices.md)
+and change the playback rate. Natural, neural and very-high-quality voices come
+first, followed by enhanced and standard voices. Within a quality tier, automatic
+English prefers US then UK. Spanish prefers Mexico, other Latin American voices,
+then Spain. A manual selection favors that region within the same quality tier.
+Availability depends on the device, speech engine and connection.
 
 **Useful keys** is an optional letter palette. Choose a language and click an
 extra letter to insert it at the last active answer's cursor or replace its
@@ -203,6 +216,11 @@ selection. Uppercase variants are available. Korean and Japanese are disabled;
 use their system input methods. The panel never changes system keyboard settings.
 
 ## Appearance
+
+Google Sans ships with the app for offline use under the
+[SIL Open Font License](assets/fonts/OFL.txt). Device fonts cover any missing
+characters. On phones the standard two study columns fit side by side.
+Additional columns can scroll inside the table.
 
 Settings → **Appearance** preserves Default, Ocean, Forest, Lavender, and Warm
 Neutral, and adds five gradient palettes:
@@ -301,6 +319,9 @@ you can also run the tests directly:
 ```sh
 node --test --test-concurrency=1 tests/modules.test.cjs tests/browser.test.cjs
 ```
+
+For just the three Language Learning workflows, run
+`node --test --test-name-pattern="Language Learning" tests/browser.test.cjs`.
 
 Set `CHROMIUM_PATH` if Chromium is neither installed at `/usr/bin/chromium` nor
 available through Playwright's bundled-browser location. Speech tests use mock
