@@ -16,6 +16,7 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 import android.widget.Toast;
 
 import org.json.JSONObject;
@@ -37,8 +38,12 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle savedState) {
         super.onCreate(savedState);
+        FrameLayout frame = new FrameLayout(this);
+        int background = Color.rgb(245, 247, 251);
+        frame.setBackgroundColor(background);
         web = new WebView(this);
-        web.setBackgroundColor(Color.rgb(245, 247, 251));
+        web.setBackgroundColor(background);
+        frame.addView(web, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
         WebView.setWebContentsDebuggingEnabled(
             (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0);
         web.getSettings().setJavaScriptEnabled(true);
@@ -104,7 +109,9 @@ public final class MainActivity extends Activity {
         }, main::post);
         web.addJavascriptInterface(new Bridge(), "BellasprakNative");
         if (android.os.Build.VERSION.SDK_INT >= 30) {
-            web.setOnApplyWindowInsetsListener((view, insets) -> {
+            // WebView can paint under its own padding. Inset the parent so the
+            // viewport and its sticky Settings button start below the status bar.
+            frame.setOnApplyWindowInsetsListener((view, insets) -> {
                 android.graphics.Insets padding = insets.getInsets(WindowInsets.Type.systemBars()
                     | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
                 view.setPadding(padding.left, padding.top, padding.right, padding.bottom);
@@ -113,7 +120,8 @@ public final class MainActivity extends Activity {
         }
         web.setSystemUiVisibility(android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
             | android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-        setContentView(web);
+        setContentView(frame);
+        frame.requestApplyInsets();
         web.loadUrl(ORIGIN + "/lingodeck.html");
     }
 

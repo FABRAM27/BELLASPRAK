@@ -76,6 +76,8 @@
     var base = entry.code.split('-')[0];
     if (!baseLocales[base]) baseLocales[base] = entry.code;
   });
+  // Course shorthand stays stable even if the language menu is reordered.
+  baseLocales.en = 'en-US';
   baseLocales.es = 'es-MX';
 
   // Bare field tags use a default region. Engine voices with only a language

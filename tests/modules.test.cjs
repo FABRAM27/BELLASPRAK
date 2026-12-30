@@ -31,6 +31,20 @@ test('the downloadable entry uses local classic scripts and a local stylesheet w
   assert.equal(/type="module"|rel="manifest"/.test(html), false, 'No module-loader requirement or unapproved PWA implementation');
 });
 
+test('en fields and reverse course IDs use US English alongside explicit US and UK tags', () => {
+  const { config, content } = loadModules();
+  const phrase = 'a flexible bag for carrying things';
+  const record = content.parseData('en•' + phrase).records[0];
+  assert.deepEqual(plain(content.readCell(record, 0)), { tag: 'en-US', text: phrase, html: phrase });
+  const reverse = content.parseData('nb-NO•en•W000041|nb-NO•pose|en•bag|Vocabulary::NB-EN').records[0];
+  assert.equal(reverse.sourceId, 'nb-NO•en•W000041');
+  assert.equal(reverse.fields.length, 2);
+  assert.equal(content.readCell(reverse, 1).tag, 'en-US');
+  assert.equal(config.fieldLocale('en-US'), 'en-US');
+  assert.equal(config.fieldLocale('en-GB'), 'en-GB');
+  assert.equal(config.fieldLocale('EN_us'), 'en-US');
+});
+
 test('native sample parsing retains all 18 records, hierarchy, field contents, and order', () => {
   const { config, content } = loadModules();
   const parsed = content.parseData(config.sampleData);

@@ -175,7 +175,7 @@
     var first = values[0] || '';
     // Course IDs can start with a locale too. A tagged word or sentence by
     // itself is a practice field, even when the next two fields have tags.
-    if (/^[a-z]{2,3}(?:[-_]\w+)*•(?:[a-z]{2,3}[-_]\w+|[\w-]+_U\d+_L\d+)•\S+$/i.test(first)) return true;
+    if (/^[a-z]{2,3}(?:[-_]\w+)*•(?:en|[a-z]{2,3}[-_]\w+|[\w-]+_U\d+_L\d+)•\S+$/i.test(first)) return true;
     if (tagged(first)) return false;
     return courseFile || (tagged(values[1]) && tagged(values[2])) ||
       /^(?:id(?:[-_:].+|\d+)?|(?:w|q|ex)[-_]?\d+|\d+|[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12})$/i.test(first);
@@ -261,7 +261,8 @@
       if (course) sourceId = fields.shift();
       if (!noteType && sourceId && tagged(fields[0]) && tagged(fields[1])) noteType = 'LL2';
       if (!deck || !fields.length || ((course || roles.id !== undefined) && !(sourceId || '').trim()) ||
-          (row.length === 1 && rows.length === 1 && !fallback && !labels && !Object.keys(headers).length)) {
+          (row.length === 1 && rows.length === 1 && !fallback && !labels && !Object.keys(headers).length &&
+            !(tagged(row[0]) && Bellasprak.config.fieldLocale(row[0].split('•', 1)[0])))) {
         result.errors += 1;
         return;
       }

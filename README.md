@@ -8,7 +8,7 @@ reveal the translations or type answers. You can review in order or shuffle a ro
 
 ## Install on Android
 
-The current source is **1.1.0**. See the [Android build guide](docs/build-release.md)
+The current source is **1.1.1**. Android reserves space above the app for the status bar and camera cutout. See the [Android build guide](docs/build-release.md)
 for signing and installation. The [previous 1.0.0 APK](https://github.com/FABRAM27/BELLASPRAK/raw/refs/tags/v1.0.0-android/distribution/Bellasprak.apk)
 predates automatic Language Learning imports.
 
@@ -93,6 +93,7 @@ before changing module boundaries or storage behavior.
    order and asks before replacing an existing deck. The project’s ID stays in
    the library. Front and Back become the two study columns.
 3. A tag such as `pl-PL•dzień dobry` supplies a Polish title, flag and voice.
+   `en•` is shorthand for `en-US•`. Use `en-GB•` for UK English.
    Only `dzień dobry` appears in practice, speech and answer checks. A parent
    with both translation directions uses **Auto · Per row** in mixed columns.
 4. Edit the title and speech selector independently. Clear a custom title to

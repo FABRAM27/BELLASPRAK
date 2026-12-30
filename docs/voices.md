@@ -28,7 +28,7 @@ The [language registry](../assets/js/config.js) supplies the selectors, preview 
 | Japanese | ja-JP |
 | Korean | ko-KR |
 
-Tagged content uses the language in each field. For instance, `is-IS•Takk!` and `nb-NO•Takk!` both supply **Takk!** to the speech engine, each with its own language. The flag represents the field's locale even if a different regional voice reads the text. Case and underscores are normalized for matching. Bare tags such as `en` and `es` use the default field locale for the language. The aliases `nb`, `no` and `no-NO` select Bokmål, `pl` selects Polish and `ar` selects Arabic. Nynorsk stays separate.
+Tagged content uses the language in each field. For instance, `is-IS•Takk!` and `nb-NO•Takk!` both supply **Takk!** to the speech engine, each with its own language. The flag represents the field's locale even if a different regional voice reads the text. Case and underscores are normalized for matching. The field prefix `en•` selects `en-US` and the US flag. `en-US•` and `en-GB•` keep their regional meanings. Bare `es•` selects `es-MX`. The aliases `nb`, `no` and `no-NO` select Bokmål, `pl` selects Polish and `ar` selects Arabic. Nynorsk stays separate.
 
 ## Discovery and selection
 
