@@ -1,0 +1,52 @@
+name: Bellasprak 1.1.1 Android preview
+on:
+  push:
+    branches: [codex/android-insets-preview-1.1.1]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build a side-by-side preview and verify the package
+        shell: bash
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          if [[ ! -x "$bt/aapt2" || ! -f "$ANDROID_HOME/platforms/android-35/android.jar" ]]; then
+            sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          fi
+          # The runner has no release key. Keep both existing installations intact.
+          sed -i -e 's/package="org.bellasprak.app"/package="org.bellasprak.app.preview111"/' \
+                 -e 's/android:name="\.MainActivity"/android:name="org.bellasprak.app.MainActivity"/' \
+                 -e 's/android:label="Bellasprak"/android:label="Bellasprak LL 1.1.1"/' android/AndroidManifest.xml
+          export BELLASPRAK_KEYSTORE="$RUNNER_TEMP/preview.p12"
+          export BELLASPRAK_KEY_ALIAS=preview
+          BELLASPRAK_STORE_PASSWORD=$(openssl rand -hex 24)
+          export BELLASPRAK_STORE_PASSWORD
+          trap 'rm -f "$BELLASPRAK_KEYSTORE"' EXIT
+          keytool -genkeypair -keystore "$BELLASPRAK_KEYSTORE" -alias preview -keyalg RSA \
+            -keysize 2048 -validity 3650 -dname 'CN=Bellasprak LL 1.1.1 Preview' \
+            -storepass:env BELLASPRAK_STORE_PASSWORD
+          apk="$PWD/Bellasprak-LL-1.1.1.apk"
+          bash android/build.sh "$apk"
+          "$bt/apksigner" verify --verbose --print-certs "$apk"
+          "$bt/zipalign" -c -P 16 4 "$apk"
+          "$bt/aapt2" dump badging "$apk" > "$RUNNER_TEMP/package.txt"
+          grep -F "package: name='org.bellasprak.app.preview111' versionCode='3' versionName='1.1.1'" "$RUNNER_TEMP/package.txt"
+          grep -F "launchable-activity: name='org.bellasprak.app.MainActivity'" "$RUNNER_TEMP/package.txt"
+          unzip -p "$apk" assets/assets/js/content.js | cmp - assets/js/content.js
+          unzip -p "$apk" assets/assets/js/config.js | cmp - assets/js/config.js
+          sha256sum "$apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Bellasprak-LL-1.1.1
+          path: Bellasprak-LL-1.1.1.apk
+          if-no-files-found: error
+          retention-days: 30
